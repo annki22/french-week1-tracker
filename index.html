@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f5f7">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="法语手记">
+  <title>Carnet de français · 法语学习手记</title>
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <div class="brand"><span class="brand-icon" data-icon="book"></span><span lang="fr">Carnet de français</span></div>
+    <nav class="segments" aria-label="主导航"><span class="segment-thumb" aria-hidden="true"></span><button id="daily-tab" aria-controls="daily-view" aria-pressed="true"><i data-icon="layout"></i>每日学习</button><button id="review-tab" aria-controls="review-view" aria-pressed="false"><i data-icon="chart"></i>周复盘</button></nav>
+    <button class="utility" id="manage"><i data-icon="archive"></i>数据管理</button>
+  </div></header>
+  <main>
+    <section class="hero" aria-label="第一周学习计划"><div class="hero-copy">
+      <div class="week-label"><span class="flag"></span>法语入门 · 第一周</div>
+      <h1 lang="fr">Bonjour !</h1><p>从第一句问候，到一分钟自我介绍。</p>
+      <div class="hero-date"><i data-icon="calendar"></i><span id="week-range"></span></div>
+    </div>
+      <figure class="postcard">
+        <img src="paris.jpg" alt="塞纳河畔与埃菲尔铁塔的水彩插画" width="1600" height="533">
+        <figcaption><span class="postcard-mark" aria-hidden="true"></span><span lang="fr">Paris, les quais de Seine</span></figcaption>
+      </figure>
+    </section>
+    <section class="stats panel" aria-label="本周学习总览">
+      <div class="stat progress-stat"><div class="ring" id="ring" aria-hidden="true"><svg viewBox="0 0 48 48" class="ring-art"><circle class="ring-track" cx="24" cy="24" r="20"/><circle class="ring-value" cx="24" cy="24" r="20" pathLength="100"/></svg><i data-icon="chart"></i></div><div><span class="stat-label">本周完成率</span><strong id="percent"></strong></div></div>
+      <div class="stat"><span class="stat-label"><i data-icon="checkcircle"></i>已完成事项</span><strong id="finished"></strong></div>
+      <div class="stat"><span class="stat-label"><i data-icon="calendar"></i>已打卡天数</span><strong id="days-count"></strong></div>
+      <div class="stat"><span class="stat-label"><i data-icon="clock"></i>实际 / 预计时长</span><strong id="minutes"></strong></div>
+      <div class="stat"><span class="stat-label"><i data-icon="flame"></i>连续打卡</span><strong id="streak"></strong></div>
+    </section>
+    <div id="daily-view">
+      <section class="schedule"><div class="section-head"><h2>七天学习计划</h2><label class="date-control"><i data-icon="calendar"></i>开始日期 <input type="date" id="start-date" min="0001-01-01" max="9999-12-25" required></label></div>
+        <div id="days" class="days" aria-label="选择学习日"></div>
+      </section>
+      <div class="workspace">
+        <section class="panel lesson"><div class="lesson-heading"><span id="day-badge" class="day-badge"></span><span class="lesson-meta" id="lesson-meta"></span></div><h2 id="lesson-title"></h2><p id="lesson-subtitle"></p>
+          <div class="list-head"><h3><i data-icon="list"></i>学习清单</h3><button class="text-btn" id="add-task"><i data-icon="plus"></i>添加事项</button></div>
+          <div id="tasks"></div>
+        </section>
+        <section class="panel timer"><div class="section-head"><h3><i data-icon="timer"></i>专注计时</h3><span id="timer-status" class="muted"></span></div>
+          <div class="dial"><svg class="dial-art" viewBox="0 -12 220 162" aria-hidden="true">
+            <path class="dial-track" d="M 26.86 138 A 96 96 0 1 1 193.14 138" pathLength="100"/>
+            <path class="dial-value" id="dial-value" d="M 26.86 138 A 96 96 0 1 1 193.14 138" pathLength="100"/>
+            <path class="dial-ticks" d="M 36.39 132.5 A 85 85 0 1 1 183.61 132.5" pathLength="100"/>
+          </svg><div class="dial-readout"><div id="clock" role="timer" aria-label="已专注时长"></div><span id="clock-caption">已专注时长</span></div></div>
+          <div class="timer-actions"><button class="primary" id="timer-toggle"></button><button class="square" id="timer-reset" title="重置计时" aria-label="重置计时"><i data-icon="reset"></i></button></div>
+          <button class="log-time" id="timer-log"></button><div class="timer-foot"><span>当天已记录</span><b id="day-minutes"></b></div>
+        </section>
+        <section class="panel prompt"><div class="section-head"><h3><i data-icon="spark"></i>AI 陪练指令</h3><button class="text-btn" id="copy"><i data-icon="copy"></i><span>复制指令</span></button></div><p id="prompt-text"></p></section>
+        <section class="panel reflections"><h3><i data-icon="pen"></i>每日复盘</h3><div class="notes"><label>今日三条收获<textarea id="insights" rows="3" placeholder="今天学会了哪些表达？"></textarea></label><label>生词与卡壳点<textarea id="vocab" rows="3" placeholder="记下想再练一次的词、发音或句子。"></textarea></label></div><div class="feeling"><span>学习体感</span><div id="feelings"></div></div></section>
+      </div>
+    </div>
+    <section id="review-view" hidden><div class="section-head"><h2>本周复盘</h2><button class="utility" id="export-review"><i data-icon="download"></i>导出 Markdown</button></div><div class="panel trend"><h3>七天体感</h3><div id="trend"></div></div><div id="review-days"></div></section>
+    <footer><span class="flag"></span><span lang="fr">Carnet de français</span><span class="save-status" id="storage-status"></span></footer>
+  </main>
+  <dialog id="data-dialog" aria-labelledby="data-heading"><div class="section-head"><h2 id="data-heading">数据管理</h2><button class="close" aria-label="关闭" data-close>×</button></div><p>备份学习记录，或在另一台设备上恢复本周进度。</p><div class="dialog-actions"><button class="utility" id="export-json">导出 JSON 备份</button><button class="utility" id="import-json">导入 JSON 备份</button><button class="utility" id="export-md">导出 Markdown 周报</button><button class="danger" id="reset-week">重置本周数据</button></div><input hidden type="file" accept=".json,application/json" id="import-file"></dialog>
+  <dialog id="task-dialog" aria-labelledby="form-title"><form id="task-form"><div class="section-head"><h2 id="form-title">添加事项</h2><button type="button" class="close" aria-label="关闭" data-close>×</button></div><label>事项名称<input id="task-name" maxlength="160" required></label><label>详细说明<textarea id="task-detail" rows="3" maxlength="5000"></textarea></label><div class="form-row"><label>分类<input id="task-category" maxlength="30" required></label><label>预计分钟<input id="task-time" type="number" min="1" max="1440" step="1" required></label></div><button class="primary">保存事项</button></form></dialog>
+  <div class="toast" id="toast" role="status"></div>
+</body></html>
