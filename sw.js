@@ -2,7 +2,7 @@
 
 const scope = self.registration.scope;
 const prefix = "carnet-francais:" + scope + "|";
-const cacheName = prefix + "v1";
+const cacheName = prefix + "v2";
 const assets = [
   "./", "./index.html", "./styles.css", "./app.js", "./paris.jpg",
   "./manifest.webmanifest", "./icons/apple-touch-icon.png", "./icons/icon-512.png"

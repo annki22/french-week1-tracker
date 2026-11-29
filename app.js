@@ -215,6 +215,8 @@ const PLAN = [
 
 const STORAGE_KEY = "carnet-francais.week1.v2";
 const LEGACY_STORAGE_KEY = "carnet-francais.week1.v1";
+const SYNC_KEY = "carnet-francais.sync.v1";
+const GIST_FILE = "carnet-francais-week1.json";
 const DEFAULT_DATE = "2026-11-30";
 const PRESETS = [5, 10, 15, 25, 30];
 const FEELINGS = ["轻松", "刚好", "偏难"];
@@ -249,7 +251,7 @@ function escapeHtml(value) {
 }
 function newTimer(preset = 30) { return {preset, elapsed: 0, started: null}; }
 function newState() {
-  return {version: 1, start: DEFAULT_DATE, selected: 0, view: "daily", days: PLAN.map(() => ({
+  return {version: 1, updatedAt: 0, start: DEFAULT_DATE, selected: 0, view: "daily", days: PLAN.map(() => ({
     done: [], custom: [], actual: 0, insights: "", vocab: "", feeling: "", timer: newTimer()
   }))};
 }
@@ -266,7 +268,7 @@ function validDate(value) {
 }
 function count(value, max = Number.MAX_SAFE_INTEGER) { return Number.isSafeInteger(value) && value >= 0 && value <= max; }
 function validState(s) {
-  if (!s || s.version !== 1 || !validDate(s.start) || !count(s.selected,6) || !["daily","review"].includes(s.view) || !Array.isArray(s.days) || s.days.length !== 7) return false;
+  if (!s || s.version !== 1 || (s.updatedAt !== undefined && !count(s.updatedAt)) || !validDate(s.start) || !count(s.selected,6) || !["daily","review"].includes(s.view) || !Array.isArray(s.days) || s.days.length !== 7) return false;
   return s.days.every((d,i) => {
     if (!d || !Array.isArray(d.custom) || !Array.isArray(d.done) || !count(d.actual) || typeof d.insights !== "string" || typeof d.vocab !== "string" || !["",...FEELINGS].includes(d.feeling)) return false;
     const ids = new Set(PLAN[i].tasks.map(t => t.id));
@@ -278,6 +280,17 @@ function validState(s) {
     return new Set(d.done).size === d.done.length && d.done.every(id => ids.has(id)) &&
       timer && count(timer.elapsed) && (timer.started === null || count(timer.started));
   }) && s.days.filter(d => d.timer.started !== null).length <= 1;
+}
+// Load only learning fields from backups, local storage and remote JSON.
+function readState(data) { return learningState(JSON.parse(data)); }
+function learningState(s) {
+  if (!validState(s)) throw Error("学习记录格式无效");
+  return {version: s.version, updatedAt: s.updatedAt ?? 0, start: s.start, selected: s.selected, view: s.view,
+    days: s.days.map(({done, custom, actual, insights, vocab, feeling, timer}) => ({
+      done, actual, insights, vocab, feeling,
+      custom: custom.map(({id, title, category, detail, minutes}) => ({id, title, category, detail, minutes})),
+      timer: {preset: PRESETS.includes(timer.preset) ? timer.preset : 30, elapsed: timer.elapsed, started: timer.started}
+    }))};
 }
 function elapsed(timer, now = Date.now()) {
   const base = Number.isFinite(timer.elapsed) ? Math.max(0, timer.elapsed) : 0;
@@ -337,13 +350,27 @@ function toast(message) {
   $("toast").classList.add("visible");
   toastTimeout = setTimeout(() => $("toast").classList.remove("visible"), 3200);
 }
-function save() {
+let localStatus = "本机存储";
+let config = null;
+let syncDelay, activeRequest;
+let checkAgain = false;
+function persist() {
   if (storageBlocked) return;
   try {
-    localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
-    $("storage-status").textContent = "已保存到本机";
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStatus = "已保存到本机";
   } catch {
-    $("storage-status").textContent = "本机保存失败，请导出备份";
+    localStatus = "本机保存失败，请导出备份";
+  }
+  if (!config || localStatus.includes("失败")) $("storage-status").textContent = localStatus;
+}
+function save() {
+  state.updatedAt = Date.now();
+  persist();
+  if (config) {
+    clearTimeout(syncDelay);
+    setSyncStatus(navigator.onLine === false ? OFFLINE : "等待同步");
+    syncDelay = setTimeout(syncNow, 1500);
   }
 }
 function load() {
@@ -355,10 +382,8 @@ function load() {
       migrated = data !== null;
     }
     if (data !== null) {
-      const parsed = JSON.parse(data);
-      if (!validState(parsed)) throw Error("invalid data");
-      state = parsed;
-      if (migrated) save();
+      state = readState(data);
+      if (migrated) persist();
     } else {
       const today = dateKey(new Date());
       state.selected = Math.max(0,state.days.findIndex((_,i) => dateKey(dateAt(state.start,i)) === today));
@@ -366,7 +391,7 @@ function load() {
     $("storage-status").textContent = "本机存储";
   } catch {
     storageBlocked = true;
-    $("storage-status").textContent = "本机记录无法读取，请导出备份或导入恢复";
+    $("storage-status").textContent = localStatus = "本机记录无法读取，请导出备份或导入恢复";
     toast("本机记录无法读取，当前操作将暂存在页面中。");
   }
 }
@@ -527,7 +552,7 @@ function render() {
 }
 function commit() { save(); render(); }
 function selectDay(i) {
-  state.selected = i; state.view = "daily"; commit();
+  state.selected = i; state.view = "daily"; persist(); render();
 }
 function revealSelectedDay() {
   const strip = $("days"), day = strip.children[state.selected];
@@ -559,12 +584,12 @@ function backup() {
   snapshot.days.forEach(d => pause(d.timer));
   download(JSON.stringify(snapshot,null,2),"application/json","json");
 }
-function copyFallback(value) {
+function copyFallback(value, trigger = $("copy")) {
   const field = document.createElement("textarea");
   field.value = value; field.style.cssText = "position:fixed;top:0;left:-10000px";
-  document.body.append(field); field.select();
+  (trigger.closest("dialog") || document.body).append(field); field.select();
   let ok;
-  try { ok = document.execCommand("copy"); } finally { field.remove(); $("copy").focus(); }
+  try { ok = document.execCommand("copy"); } finally { field.remove(); trigger.focus(); }
   return ok;
 }
 async function copyPrompt() {
@@ -580,9 +605,228 @@ async function copyPrompt() {
   } catch { toast("浏览器未允许复制，请选中指令文字复制。"); }
 }
 
+const OFFLINE = "离线暂存，联网后自动同步";
+
+function setSyncStatus(message, tone = "") {
+  $("sync-status").textContent = message;
+  $("sync-status").dataset.tone = tone;
+  $("storage-status").textContent = config && !storageBlocked && !localStatus.includes("失败") ? message : localStatus;
+}
+function applyState(next) {
+  if ($("task-dialog").open) $("task-dialog").close();
+  state = next;
+  render();
+}
+function showLinkFeedback(message) {
+  $("link-feedback").hidden = !message;
+  $("link-feedback").textContent = message;
+}
+function fillSyncForm() {
+  $("sync-token").value = "";
+  $("sync-token").placeholder = config ? "已保存，可输入新 Token" : "仅需 gist 权限，也可粘贴手机绑定链接";
+  $("sync-gist").value = config?.gistId || "";
+  $("sync-now").disabled = $("sync-disconnect").disabled = !config;
+  $("sync-link").disabled = !config?.gistId;
+  showLinkFeedback("");
+}
+function parseConfig(value, allowEmptyId) {
+  if (!value || typeof value.token !== "string" || !/^[!-~]+$/.test(value.token)) throw Error("请填写有效的 GitHub Token");
+  if (typeof value.gistId !== "string" || !(allowEmptyId && value.gistId === "" || /^[a-f\d]+$/i.test(value.gistId))) {
+    throw Error("请核对 Gist ID");
+  }
+  return {token: value.token, gistId: value.gistId};
+}
+function changeConfig(next, write = true) {
+  if (write) {
+    if (next) localStorage.setItem(SYNC_KEY, JSON.stringify(next));
+    else localStorage.removeItem(SYNC_KEY);
+  }
+  activeRequest?.abort();
+  clearTimeout(syncDelay);
+  checkAgain = false;
+  config = next;
+  fillSyncForm();
+  setSyncStatus(config ? "等待同步" : "未开启");
+}
+function loadConfig() {
+  try {
+    const raw = localStorage.getItem(SYNC_KEY);
+    changeConfig(raw ? parseConfig(JSON.parse(raw), true) : null, false);
+  } catch {
+    changeConfig(null, false);
+    setSyncStatus("同步异常 · 无法读取本机配置", "error");
+  }
+}
+function parseBinding(hash) {
+  try {
+    if (!/^#sync=[A-Za-z0-9_-]+$/.test(hash)) throw Error();
+    const json = atob(hash.slice(6).replace(/-/g, "+").replace(/_/g, "/"));
+    return parseConfig(JSON.parse(json), false);
+  } catch { throw Error("绑定链接无效，请重新复制"); }
+}
+function initSync() {
+  const hash = location.hash;
+  if (hash.startsWith("#sync=")) {
+    history.replaceState(null, "", location.pathname + location.search);
+    try {
+      changeConfig(parseBinding(hash));
+      toast("已自动绑定云端同步");
+    } catch (error) {
+      loadConfig();
+      toast(error instanceof DOMException ? "绑定配置保存失败，请检查本机存储" : error.message);
+      return;
+    }
+  } else loadConfig();
+  if (config) syncNow();
+}
+function saveSyncForm(event) {
+  event.preventDefault();
+  const input = $("sync-token").value.trim();
+  try {
+    const next = input.includes("#sync=")
+      ? parseBinding(input.slice(input.indexOf("#sync=")))
+      : parseConfig({token: input || config?.token, gistId: $("sync-gist").value.trim()}, true);
+    if (next.token !== config?.token || next.gistId !== config?.gistId) changeConfig(next);
+    else fillSyncForm();
+    syncNow();
+  } catch (error) {
+    showLinkFeedback(error instanceof DOMException ? "配置保存失败，请检查本机存储" : error.message);
+  }
+}
+async function copyBindingLink() {
+  if (!config?.gistId) return;
+  const url = new URL(location.href);
+  url.hash = "sync=" + btoa(JSON.stringify(config)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  try {
+    try { await navigator.clipboard.writeText(url.href); }
+    catch { if (!copyFallback(url.href, $("sync-link"))) throw Error(); }
+    showLinkFeedback(location.protocol === "file:" ? "已复制本机文件链接。手机请使用网页版地址，或填写相同的 Token 和 Gist ID。" :
+      "已复制。链接含 Token，请只发给自己的设备。");
+  } catch { showLinkFeedback("浏览器未允许复制，可在手机填写相同的 Token 和 Gist ID。"); }
+}
+async function gistRequest(settings, signal, method, body) {
+  const url = "https://api.github.com/gists" + (settings.gistId ? "/" + settings.gistId : "");
+  const headers = {Accept: "application/vnd.github+json", Authorization: "Bearer " + settings.token};
+  if (body) headers["Content-Type"] = "application/json";
+  const response = await fetch(url, {method, headers, signal, cache: "no-store", redirect: "error",
+    credentials: "omit", referrerPolicy: "no-referrer", body: body && JSON.stringify(body)});
+  if (!response.ok) {
+    const reasons = {401: "Token 无效或已过期", 403: "请检查 gist 权限或稍后重试", 404: "找不到 Gist，请核对 ID 和权限"};
+    throw Error((reasons[response.status] || "GitHub 请求失败") + "（" + response.status + "）");
+  }
+  return response.json();
+}
+async function remoteState(gist, signal) {
+  if (gist.public !== false) throw Error("请选择私密 Gist");
+  if (!gist.files || typeof gist.files !== "object") throw Error("无法读取 Gist 文件列表");
+  const file = gist.files[GIST_FILE];
+  if (!file && !gist.truncated) return null;
+  if (!file) throw Error("云端文件读取不完整");
+  let content = file.content;
+  if (file.truncated) {
+    if (typeof file.raw_url !== "string" || !file.raw_url.startsWith("https://gist.githubusercontent.com/")) {
+      throw Error("云端文件读取不完整");
+    }
+    // The raw URL already identifies the secret Gist. Never forward the API credential.
+    const response = await fetch(file.raw_url, {signal, cache: "no-store", credentials: "omit",
+      referrerPolicy: "no-referrer", redirect: "error"});
+    if (!response.ok) throw Error("云端文件读取不完整");
+    content = await response.text();
+  }
+  if (typeof content !== "string") throw Error("云端文件读取不完整");
+  content = content.trim();
+  if (!content) return null;
+  try {
+    const value = JSON.parse(content);
+    if (value && !Array.isArray(value) && typeof value === "object" && !Object.keys(value).length) return null;
+    return learningState(value);
+  } catch { throw Error("云端学习记录格式无效"); }
+}
+function publication() {
+  // A successful first publication gives legacy records a revision fresh devices can pull.
+  const revision = state.updatedAt || Date.now();
+  const content = JSON.stringify({...state, updatedAt: revision});
+  return {revision, files: {[GIST_FILE]: {content}}};
+}
+function acknowledgePublication(revision) {
+  if (!state.updatedAt) { state.updatedAt = revision; persist(); }
+}
+async function alignGist(settings, signal) {
+  // Other tabs can finish creating the Gist while this tab waits for the lock.
+  const stored = JSON.parse(localStorage.getItem(SYNC_KEY));
+  if (stored?.token !== settings.token || stored?.gistId !== settings.gistId) { loadConfig(); checkAgain = !!config; return; }
+  if (storageBlocked) throw Error("请先导入备份恢复本机记录");
+  if (!settings.gistId) {
+    const {files, revision} = publication();
+    const created = await gistRequest(settings, signal, "POST", {public: false, files});
+    if (signal.aborted || config !== settings) return;
+    if (created.public !== false) throw Error("未取得私密 Gist");
+    const next = parseConfig({token: settings.token, gistId: created.id}, false);
+    localStorage.setItem(SYNC_KEY, JSON.stringify(next));
+    settings.gistId = next.gistId;
+    acknowledgePublication(revision);
+    $("sync-gist").value = next.gistId;
+    $("sync-link").disabled = false;
+    return;
+  }
+  const gist = await gistRequest(settings, signal, "GET");
+  if (signal.aborted || config !== settings) return;
+  const remote = await remoteState(gist, signal);
+  if (signal.aborted || config !== settings) return;
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) {
+    const latest = readState(saved);
+    if (latest.updatedAt > state.updatedAt) applyState(latest);
+  }
+  if (remote && remote.updatedAt > state.updatedAt) {
+    applyState(remote);
+    persist();
+    const bound = $("toast").classList.contains("visible") && $("toast").textContent === "已自动绑定云端同步";
+    toast(bound ? "已自动绑定云端同步，已同步云端最新进度" : "已同步云端最新进度");
+  } else if (!remote || state.updatedAt > remote.updatedAt) {
+    const {files, revision} = publication();
+    await gistRequest(settings, signal, "PATCH", {files});
+    if (!signal.aborted && config === settings) acknowledgePublication(revision);
+  }
+}
+async function syncNow() {
+  clearTimeout(syncDelay);
+  syncDelay = null;
+  if (!config) return;
+  if (navigator.onLine === false) { setSyncStatus(OFFLINE); return; }
+  if (activeRequest) { checkAgain = true; return; }
+  const settings = config;
+  const controller = new AbortController();
+  activeRequest = controller;
+  setSyncStatus("同步中…");
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const run = () => alignGist(settings, controller.signal);
+    if (navigator.locks) await navigator.locks.request(SYNC_KEY, {signal: controller.signal}, run);
+    else await run();
+    if (config === settings && !controller.signal.aborted && !syncDelay && !checkAgain) {
+      const time = new Date().toTimeString().slice(0,5);
+      setSyncStatus("云端已同步 · " + time, "ok");
+    }
+  } catch (error) {
+    if (config === settings) {
+      if (navigator.onLine === false) setSyncStatus(OFFLINE);
+      else {
+        const reason = controller.signal.aborted ? "请求超时，可立即重试" :
+          error instanceof TypeError ? "网络请求失败，可立即重试" : error.message;
+        setSyncStatus("同步异常 · " + reason, "error");
+      }
+    }
+  } finally {
+    clearTimeout(timeout);
+    activeRequest = null;
+    if (checkAgain) { checkAgain = false; syncNow(); }
+  }
+}
+
 function bind() {
-  $("daily-tab").onclick = () => { state.view = "daily"; commit(); };
-  $("review-tab").onclick = () => { state.view = "review"; commit(); };
+  $("daily-tab").onclick = () => { state.view = "daily"; persist(); render(); };
+  $("review-tab").onclick = () => { state.view = "review"; persist(); render(); };
   $("days").onclick = event => {
     const button = event.target.closest("[data-day]");
     if (button) { selectDay(Number(button.dataset.day)); $("days").children[state.selected].focus({preventScroll:true}); }
@@ -593,6 +837,7 @@ function bind() {
   };
   $("start-date").onchange = event => {
     const date = event.target.value;
+    if (date === state.start) return;
     if (validDate(date)) { state.start = date; commit(); }
     else { event.target.value = state.start; toast("请选择有效的开始日期。"); }
   };
@@ -626,6 +871,7 @@ function bind() {
     const task = {id: editingId || "c-" + crypto.getRandomValues(new Uint32Array(3)).join("-"),
       title, category, detail: $("task-detail").value.trim(), minutes: Number($("task-time").value)};
     const index = custom.findIndex(t => t.id === editingId);
+    if (index >= 0 && Object.keys(task).every(key => task[key] === custom[index][key])) { $("task-dialog").close(); return; }
     if (index >= 0) custom[index] = task; else custom.push(task);
     $("task-dialog").close(); commit();
   };
@@ -644,6 +890,7 @@ function bind() {
   };
   $("timer-reset").onclick = () => {
     const d = state.days[state.selected];
+    if (d.timer.started === null && !d.timer.elapsed) return;
     if (elapsed(d.timer) && !confirm("重置这次计时？尚未记入的时长将被清除。")) return;
     d.timer = newTimer(d.timer.preset); commit();
   };
@@ -664,7 +911,12 @@ function bind() {
     commit();
   };
   $("copy").onclick = copyPrompt;
-  $("manage").onclick = () => $("data-dialog").showModal();
+  $("manage").onclick = () => { fillSyncForm(); $("data-dialog").showModal(); };
+  $("data-dialog").addEventListener("close", () => { $("sync-token").value = ""; });
+  $("sync-form").onsubmit = saveSyncForm;
+  $("sync-now").onclick = syncNow;
+  $("sync-link").onclick = copyBindingLink;
+  $("sync-disconnect").onclick = () => { try { changeConfig(null); } catch { showLinkFeedback("断开失败，请检查本机存储"); } };
   document.querySelectorAll("[data-close]").forEach(btn => { btn.onclick = () => btn.closest("dialog").close(); });
   $("export-review").onclick = exportMarkdown;
   $("export-md").onclick = exportMarkdown;
@@ -675,32 +927,34 @@ function bind() {
     if (!file) return;
     let next;
     try {
-      next = JSON.parse(await file.text());
-      if (!validState(next)) throw Error("invalid backup");
+      next = readState(await file.text());
     } catch { alert("无法恢复。请选择此应用导出的完整 JSON 备份。"); return; }
-    if (!confirm("用这份备份替换本机的本周记录？")) return;
+    if (!confirm(config ? "用这份备份替换本周记录，并同步到其他设备？" : "用这份备份替换本机的本周记录？")) return;
     state = next; storageBlocked = false; $("data-dialog").close(); commit(); settleTimers(); toast("已恢复本周记录");
   };
   $("reset-week").onclick = () => {
-    if (!confirm("清除本周的打卡、补充事项、计时和笔记，并恢复默认开始日期？")) return;
+    if (!confirm("清除本周的打卡、补充事项、计时和笔记，并恢复默认开始日期？" + (config ? "此次重置会同步到其他设备。" : ""))) return;
     state = newState(); storageBlocked = false; $("data-dialog").close(); commit(); toast("已重置本周数据");
   };
   window.addEventListener("storage",event => {
+    if (event.key === SYNC_KEY || event.key === null) {
+      loadConfig();
+      if (config) syncNow();
+    }
     if (event.key !== STORAGE_KEY || !event.newValue) return;
     try {
-      const next = JSON.parse(event.newValue);
-      if (validState(next)) {
-        if ($("task-dialog").open) $("task-dialog").close();
-        state = next; render();
-      }
-    } catch { /* Keep the current valid state if another tab writes invalid data. */ }
+      const next = readState(localStorage.getItem(STORAGE_KEY));
+      if (next.updatedAt >= state.updatedAt) applyState(next);
+    } catch { /* Ignore an incomplete write in another tab. */ }
   });
   window.addEventListener("pageshow",settleTimers);
-  document.addEventListener("visibilitychange",() => { if (!document.hidden) { settleTimers(); if (state.view === "daily") renderDays(); } });
+  document.addEventListener("visibilitychange",() => { if (!document.hidden) { settleTimers(); if (state.view === "daily") renderDays(); syncNow(); } });
+  window.addEventListener("online",syncNow);
+  window.addEventListener("offline",() => { if (config) setSyncStatus(OFFLINE); });
 }
 document.querySelectorAll("[data-icon]").forEach(el => { el.innerHTML = icon(el.dataset.icon); el.setAttribute("aria-hidden","true"); });
 $("feelings").innerHTML = FEELINGS.map(f => "<button>" + f + "</button>").join("");
-load(); bind(); render(); settleTimers();
+load(); bind(); initSync(); render(); settleTimers();
 setInterval(settleTimers, 250);
 
 if ((location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")

@@ -63,7 +63,27 @@
     <section id="review-view" hidden><div class="section-head"><h2>本周复盘</h2><button class="utility" id="export-review"><i data-icon="download"></i>导出 Markdown</button></div><div class="panel trend"><h3>七天体感</h3><div id="trend"></div></div><div id="review-days"></div></section>
     <footer><span class="flag"></span><span lang="fr">Carnet de français</span><span class="save-status" id="storage-status"></span></footer>
   </main>
-  <dialog id="data-dialog" aria-labelledby="data-heading"><div class="section-head"><h2 id="data-heading">数据管理</h2><button class="close" aria-label="关闭" data-close>×</button></div><p>备份学习记录，或在另一台设备上恢复本周进度。</p><div class="dialog-actions"><button class="utility" id="export-json">导出 JSON 备份</button><button class="utility" id="import-json">导入 JSON 备份</button><button class="utility" id="export-md">导出 Markdown 周报</button><button class="danger" id="reset-week">重置本周数据</button></div><input hidden type="file" accept=".json,application/json" id="import-file"></dialog>
+  <dialog id="data-dialog" aria-labelledby="data-heading">
+    <div class="section-head"><h2 id="data-heading">数据管理</h2><button class="close" aria-label="关闭" data-close>×</button></div>
+    <form id="sync-form" class="sync-section">
+      <div class="section-head"><h3>云端同步</h3><output id="sync-status" aria-live="polite">未开启</output></div>
+      <label>GitHub Token<input id="sync-token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="仅需 gist 权限，也可粘贴手机绑定链接"></label>
+      <label>Gist ID <span class="muted">（选填）</span><input id="sync-gist" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="首次留空，自动创建私密 Gist"></label>
+      <div class="sync-actions">
+        <button type="submit" class="primary" id="sync-save">保存并同步</button>
+        <button type="button" class="utility" id="sync-now" disabled>立即同步</button>
+        <button type="button" class="utility" id="sync-link" disabled>复制手机绑定链接</button>
+        <button type="button" class="utility danger" id="sync-disconnect" disabled>断开同步</button>
+      </div>
+      <p class="sync-hint" id="link-feedback" role="status" hidden></p>
+    </form>
+    <h3>本地备份</h3>
+    <div class="dialog-actions">
+      <button class="utility" id="export-json">导出 JSON 备份</button><button class="utility" id="import-json">导入 JSON 备份</button>
+      <button class="utility" id="export-md">导出 Markdown 周报</button><button class="danger" id="reset-week">重置本周数据</button>
+    </div>
+    <input hidden type="file" accept=".json,application/json" id="import-file">
+  </dialog>
   <dialog id="task-dialog" aria-labelledby="form-title"><form id="task-form"><div class="section-head"><h2 id="form-title">添加事项</h2><button type="button" class="close" aria-label="关闭" data-close>×</button></div><label>事项名称<input id="task-name" maxlength="160" required></label><label>详细说明<textarea id="task-detail" rows="3" maxlength="5000"></textarea></label><div class="form-row"><label>分类<input id="task-category" maxlength="30" required></label><label>预计分钟<input id="task-time" type="number" min="1" max="1440" step="1" required></label></div><button class="primary">保存事项</button></form></dialog>
   <div class="toast" id="toast" role="status"></div>
 </body></html>
